@@ -1,0 +1,22 @@
+[
+  {
+    "pergunta": "Como funciona a autenticacao OAuth2 na API do Fluidnow?",
+    "resposta_esperada": "A autenticacao OAuth2 da API Fluidnow utiliza o fluxo Client Credentials, indicado para integracoes sistema-a-sistema em que um usuario impessoal representa a aplicacao consumidora da API."
+  },
+  {
+    "pergunta": "Para que serve a assinatura HMAC nas integracoes do Fluidnow?",
+    "resposta_esperada": "A assinatura HMAC e usada para autenticar ou validar requisicoes de integracao, garantindo que a chamada seja produzida por uma origem autorizada e que os dados nao sejam alterados indevidamente."
+  },
+  {
+    "pergunta": "Quais topicos de integracao aparecem na documentacao de autenticacao e integracoes do Fluidnow?",
+    "resposta_esperada": "A documentacao cobre autenticacao OAuth2, uso da API, acoes, Auth Server, UiPath Orchestrator, Nuveo, validacao de identidade, Idwall e assinaturas eletronicas como Certisign, Clicksign, D4sign e Docusign."
+  },
+  {
+    "pergunta": "Para que serve a importacao e exportacao de arvores de processo?",
+    "resposta_esperada": "A importacao e exportacao permite reutilizar fluxos de processos prontos como templates, ajudando na padronizacao e automacao de processos em diferentes unidades ou filiais."
+  },
+  {
+    "pergunta": "O que deve ser observado sobre dados sensiveis ao importar ou exportar processos?",
+    "resposta_esperada": "Informacoes de tabelas auxiliares e outros itens que contenham dados pessoais ou sensiveis de terceiros nao sao compartilhaveis pelo Fluidnow e devem ser criadas pela unidade importadora."
+  }
+]

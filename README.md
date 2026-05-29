@@ -1,44 +1,90 @@
 # Assistente Fluidnow com IA
 
-Atendimento automatizado de duvidas sobre a documentacao Fluidnow usando RAG,
-FastAPI, SQLite, RAGAS, LangSmith e n8n local.
+Sistema de atendimento automatizado para duvidas sobre a documentacao Fluidnow.
+O projeto recebe mensagens pelo Telegram, consulta uma base RAG local, responde
+ao usuario, registra os atendimentos em SQLite e notifica o Discord conforme a
+prioridade do chamado.
 
-Documentacao completa do projeto: [DOCUMENTACAO_GERAL.md](DOCUMENTACAO_GERAL.md).
-
-## Fluxo
+## Arquitetura
 
 ```text
-Usuario no Telegram
-  -> Telegram Bot
-  -> n8n Schedule Trigger
-  -> HTTP Request para getUpdates do Telegram
-  -> HTTP Request para POST /perguntar
-  -> Agente Python com RAG obrigatorio
-  -> SQLite local registra a duvida
-  -> Telegram responde ao usuario
-  -> IF urgencia == alta
-      -> Discord #alertas-urgentes
-      -> Discord #duvidas-normais
+Telegram
+  -> n8n com polling via getUpdates
+  -> FastAPI /perguntar
+  -> RAG local com ChromaDB
+  -> Groq LLM
+  -> SQLite
+  -> Telegram sendMessage
+  -> Discord normal ou urgente
+  -> LangSmith para observabilidade
 ```
+
+## Estrutura do projeto
+
+```text
+projeto-final/
+  avaliacao/
+    golden_set.json
+    rodar_ragas.py
+  documentos/
+    fluidnow_resumo.md
+    fluidnow-autenticacao-integracoes.pdf
+  src/
+    api.py
+    agente.py
+    config.py
+    ingestao.py
+  workflow/
+    suporte_n8n.json
+  .env.example
+  docker-compose.yml
+  requirements.txt
+```
+
+## Componentes
+
+- `src/api.py`: API FastAPI com os endpoints `/health` e `/perguntar`.
+- `src/agente.py`: busca RAG, resposta do assistente e classificacao de urgencia.
+- `src/ingestao.py`: leitura dos documentos e criacao da base vetorial ChromaDB.
+- `src/config.py`: resolucao do modelo de embeddings local ou remoto.
+- `workflow/suporte_n8n.json`: workflow n8n com polling do Telegram.
+- `avaliacao/rodar_ragas.py`: avaliacao automatica com RAGAS.
+- `avaliacao/golden_set.json`: perguntas de referencia para avaliacao.
+
+## Requisitos
+
+- Python 3.11+
+- Docker Desktop
+- Conta e chave da Groq
+- Conta e chave da LangSmith
+- Bot do Telegram
+- Dois webhooks do Discord: um para prioridade normal e outro para prioridade alta
 
 ## Variaveis de ambiente
 
-Copie `.env.example` para `.env` e preencha:
+Copie `.env.example` para `.env` e preencha os valores reais:
 
 ```env
 GROQ_API_KEY=
 LANGCHAIN_TRACING_V2=true
 LANGCHAIN_API_KEY=
-LANGCHAIN_PROJECT=assistente-fluidnow
+LANGCHAIN_PROJECT=trabalho_lab
 
 TELEGRAM_BOT_TOKEN=
 DISCORD_WEBHOOK_URGENTE=
 DISCORD_WEBHOOK_NORMAL=
+
+EMBEDDING_MODEL_PATH=
 ```
 
-Nunca envie o arquivo `.env` para o GitHub.
+`EMBEDDING_MODEL_PATH` e opcional. Use apenas se quiser apontar manualmente para
+uma pasta local do modelo de embeddings. Sem essa variavel, o projeto tenta usar
+o cache local do Hugging Face e, se nao encontrar, baixa o modelo
+`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`.
 
-## Instalar dependencias
+O arquivo `.env` nao deve ser versionado.
+
+## Instalacao
 
 ```powershell
 python -m venv .venv311
@@ -46,50 +92,51 @@ python -m venv .venv311
 pip install -r requirements.txt
 ```
 
-## Preparar a base RAG
+## Base de conhecimento
 
-Coloque os materiais da documentacao Fluidnow em `documentos/`.
+Os documentos usados pelo RAG ficam em `documentos/`. O script de ingestao indexa
+arquivos `.pdf`, `.md` e `.txt` que tenham `fluidnow` no nome.
 
-O script indexa arquivos `.pdf`, `.md` e `.txt` que tenham `fluidnow` no nome.
-Ao reindexar, a collection antiga do ChromaDB e recriada para evitar chunks
-duplicados.
-A primeira execucao pode baixar o modelo local de embeddings do Hugging Face.
-Se a rede estiver bloqueada, rode novamente em um ambiente com acesso a internet.
+Documentos atuais:
+
+- `documentos/fluidnow_resumo.md`
+- `documentos/fluidnow-autenticacao-integracoes.pdf`
+
+Para gerar ou atualizar a base vetorial:
 
 ```powershell
 python src\ingestao.py
 ```
 
-Materiais atualmente indexados:
+A base e salva localmente em `chroma_db/`.
 
-- `documentos/fluidnow_resumo.md`
-- `documentos/fluidnow-autenticacao-integracoes.pdf`
+## API
 
-## Rodar a API
+Inicie a API:
 
 ```powershell
 uvicorn src.api:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Teste:
+Teste de saude:
 
 ```powershell
 Invoke-RestMethod http://localhost:8000/health
+```
 
-$body = '{"pergunta": "Como funcionam os processos no Fluidnow?", "usuario_id": "teste"}'
+Teste de pergunta:
+
+```powershell
+$body = '{"pergunta": "Como configuro uma integracao no Fluidnow?", "usuario_id": "teste"}'
 Invoke-RestMethod -Uri http://localhost:8000/perguntar -Method Post -Body $body -ContentType "application/json"
 ```
 
-Cada pergunta respondida e registrada em `registros.db`.
+## n8n
 
-## Rodar o n8n
-
-Use o Compose para que o n8n receba as variaveis do `.env` usadas pelos nodes do
-Telegram e Discord. O `docker-compose.yml` tambem libera o uso de `$env` nos
-nodes com `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`.
+Suba o n8n:
 
 ```powershell
-docker compose up
+docker-compose up
 ```
 
 Acesse:
@@ -98,38 +145,64 @@ Acesse:
 http://localhost:5678
 ```
 
-Importe o workflow `workflow/suporte_n8n.json` no n8n. Ele usa polling via
-`Schedule Trigger` + `HTTP Request`, entao nao precisa de webhook HTTPS.
+Importe o workflow:
 
-Confira no n8n:
+```text
+workflow/suporte_n8n.json
+```
 
-- node `Schedule Trigger` rodando a cada 5 segundos;
-- node `Buscar Mensagens Telegram` usando `$env.TELEGRAM_BOT_TOKEN`;
-- node `Chamar Agente` apontando para `http://host.docker.internal:8000/perguntar`;
-- node `Responder no Telegram` usando `$env.TELEGRAM_BOT_TOKEN`;
-- nodes do Discord usando `$env.DISCORD_WEBHOOK_URGENTE` e `$env.DISCORD_WEBHOOK_NORMAL`.
+O workflow usa polling com `getUpdates`, entao nao precisa de webhook HTTPS ou
+ngrok.
 
-## RAGAS
+## Formato dos chamados
 
-Atualize `avaliacao/golden_set.json` com perguntas sobre o material indexado.
+O Discord recebe mensagens no formato:
+
+```text
+Chamado Fluidnow | Prioridade normal
+Origem: Telegram
+Solicitante: <usuario>
+Mensagem: <duvida>
+
+Resposta do Assistente Fluidnow:
+<resposta>
+```
+
+Mensagens com prazo imediato, erro critico, ambiente parado, bloqueio de uso,
+entrega urgente ou pedido explicito de urgencia sao classificadas como prioridade
+alta.
+
+## Avaliacao RAGAS
+
+Execute:
 
 ```powershell
 python avaliacao\rodar_ragas.py
 ```
 
-Metas esperadas:
+Resultado da ultima avaliacao:
 
-- faithfulness acima de 0.7;
-- answer_relevancy acima de 0.7;
-- context_precision acima de 0.6.
+```text
+faithfulness: 0.9600
+answer_relevancy: 0.6874
+context_precision: 1.0000
+```
 
-## Entregas
+## Seguranca
 
-- Print do workflow n8n ativo.
-- Print do Telegram com pelo menos 3 perguntas.
-- Print dos dois canais do Discord.
-- Print dos traces no LangSmith.
-- Arquivo `golden_set.json`.
-- Print da saida do RAGAS.
-- Link do repositorio GitHub.
-- Gravacao de tela mostrando o fluxo completo.
+O `.gitignore` bloqueia arquivos locais e sensiveis, incluindo:
+
+- `.env`
+- ambientes virtuais
+- `chroma_db/`
+- `registros.db`
+- caches locais
+- `node_modules/`
+- logs e bancos locais
+
+Antes de publicar, confira:
+
+```powershell
+git status --short
+git check-ignore -v .env registros.db chroma_db .venv .venv311 node_modules .npm-cache .docker-temp
+```
